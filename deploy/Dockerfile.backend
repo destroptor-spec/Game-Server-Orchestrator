@@ -1,0 +1,13 @@
+FROM golang:1.23-alpine AS build
+WORKDIR /src
+COPY backend/go.mod ./
+RUN go mod download
+COPY backend/ ./
+RUN go build -o /out/lgsm-gui ./cmd/api
+
+FROM alpine:3.20
+RUN adduser -D -H lgsmgui
+USER lgsmgui
+COPY --from=build /out/lgsm-gui /usr/local/bin/lgsm-gui
+EXPOSE 8080
+ENTRYPOINT ["lgsm-gui"]

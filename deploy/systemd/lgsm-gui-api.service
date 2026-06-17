@@ -1,0 +1,20 @@
+[Unit]
+Description=LGSM Fleet Web GUI API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/lgsm-gui/api.env
+ExecStart=/usr/local/bin/lgsm-gui
+Restart=on-failure
+RestartSec=5
+User=lgsmgui
+Group=lgsmgui
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
+

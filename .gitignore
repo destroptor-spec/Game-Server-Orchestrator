@@ -1,0 +1,15 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+coverage/
+*.log
+tmp/
+backend/bin/
+backend/.air.toml
+frontend/.vite/
+frontend/dist/
+.claude/
+
