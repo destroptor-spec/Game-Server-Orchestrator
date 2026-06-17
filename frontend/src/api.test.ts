@@ -1,5 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cancelJob, login, runInstanceAction } from './api'
+import {
+  approveUpdate,
+  cancelJob,
+  createSchedule,
+  deleteUser,
+  encodeFilePath,
+  login,
+  logout,
+  patchInstanceConfig,
+  runInstanceAction,
+  scanHost,
+  updateNotificationChannel,
+  writeFile
+} from './api'
 
 function memoryStorage(): Storage {
   const store: Record<string, string> = {}
@@ -73,5 +86,87 @@ describe('login', () => {
     const session = await login('admin@example.com', 'supersecret123')
     expect(session.authenticated).toBe(true)
     expect(localStorage.getItem('lgsm.csrf')).toBe('csrf-xyz')
+  })
+})
+
+describe('encodeFilePath', () => {
+  it('encodes segments but keeps slashes', () => {
+    expect(encodeFilePath('serverfiles/cfg/my server.cfg')).toBe('serverfiles/cfg/my%20server.cfg')
+  })
+})
+
+describe('typed client mutations', () => {
+  function captureFetch(status = 200, body: unknown = { ok: true }) {
+    const mock = vi.fn(async () => jsonResponse(status, body))
+    vi.stubGlobal('fetch', mock)
+    return mock
+  }
+  function call(mock: ReturnType<typeof captureFetch>): [string, RequestInit] {
+    return mock.mock.calls[0] as unknown as [string, RequestInit]
+  }
+
+  it('patchInstanceConfig sends PATCH with values + CSRF', async () => {
+    localStorage.setItem('lgsm.csrf', 'tok')
+    const mock = captureFetch()
+    await patchInstanceConfig('i1', { maxplayers: '24' })
+    const [url, opts] = call(mock)
+    expect(url).toBe('/api/instances/i1/config')
+    expect(opts.method).toBe('PATCH')
+    expect(JSON.parse(String(opts.body))).toEqual({ values: { maxplayers: '24' } })
+    expect((opts.headers as Record<string, string>)['X-CSRF-Token']).toBe('tok')
+  })
+
+  it('deleteUser issues DELETE to the user path', async () => {
+    const mock = captureFetch()
+    await deleteUser('u9')
+    const [url, opts] = call(mock)
+    expect(url).toBe('/api/users/u9')
+    expect(opts.method).toBe('DELETE')
+  })
+
+  it('approveUpdate posts runNow', async () => {
+    const mock = captureFetch(200, { status: 'approved' })
+    await approveUpdate('upd1', true)
+    const [url, opts] = call(mock)
+    expect(url).toBe('/api/updates/upd1/approve')
+    expect(JSON.parse(String(opts.body))).toEqual({ runNow: true })
+  })
+
+  it('createSchedule posts to schedules', async () => {
+    const mock = captureFetch(201, { id: 's1' })
+    await createSchedule({ name: 'nightly', action: 'backup', cron: '0 3 * * *' })
+    const [url, opts] = call(mock)
+    expect(url).toBe('/api/schedules')
+    expect(opts.method).toBe('POST')
+  })
+
+  it('scanHost posts to scan-lgsm', async () => {
+    const mock = captureFetch(202, { id: 'job1' })
+    await scanHost('h1')
+    expect(call(mock)[0]).toBe('/api/hosts/h1/scan-lgsm')
+  })
+
+  it('writeFile PUTs to the encoded wildcard path with root query', async () => {
+    const mock = captureFetch(202, { id: 'job1' })
+    await writeFile('i1', 'cfg/my server.cfg', 'hello', 'serverfiles')
+    const [url, opts] = call(mock)
+    expect(url).toBe('/api/instances/i1/files/cfg/my%20server.cfg?root=serverfiles')
+    expect(opts.method).toBe('PUT')
+    expect(JSON.parse(String(opts.body))).toEqual({ content: 'hello' })
+  })
+
+  it('updateNotificationChannel PATCHes the channel', async () => {
+    const mock = captureFetch(200, { id: 'c1' })
+    await updateNotificationChannel('c1', { enabled: false })
+    const [url, opts] = call(mock)
+    expect(url).toBe('/api/notification-channels/c1')
+    expect(opts.method).toBe('PATCH')
+  })
+
+  it('logout clears the stored CSRF token', async () => {
+    localStorage.setItem('lgsm.csrf', 'tok')
+    captureFetch(200, { ok: true })
+    await logout()
+    expect(localStorage.getItem('lgsm.csrf')).toBeNull()
   })
 })

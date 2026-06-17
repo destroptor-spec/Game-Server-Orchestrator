@@ -39,6 +39,19 @@ For managed instances, the GUI expects a per-game Linux user and a unique script
 
 Unique script names are required for multi-instance hosts because LinuxGSM uses the script name for tmux session identity.
 
-## Import Paths
+## Importing Existing Servers
 
-`scan-lgsm` should be configured to inspect approved paths such as `/home/*/*server`, not the entire filesystem. The scan process runs `details` and inspects `lgsm/config-lgsm/<server>/` to map ports, config paths, backups, and status.
+The host `scan-lgsm` action (`POST /api/hosts/{id}/scan-lgsm`) runs a bounded
+`find` under `/home` for executable LinuxGSM scripts (`*server`) and returns the
+discovered paths as job log lines. It does not yet run `details` or parse
+`lgsm/config-lgsm/<server>/`.
+
+The web UI's **Import existing** flow uses this: it scans a host, derives each
+candidate's install path, Linux user, and script name from the path, lets you
+confirm the matching game, and creates an instance pointing at the existing
+install **without** queuing `auto-install` — so an already-installed server is
+adopted rather than reinstalled. The game must exist in the catalog (the
+`game_id` foreign key is enforced in PostgreSQL mode).
+
+Deeper discovery (parsing `details` for ports/status/config) is future work and
+needs a real LinuxGSM host to implement responsibly.

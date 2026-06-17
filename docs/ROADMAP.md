@@ -21,6 +21,7 @@ client.
 - Structured retention for job logs (`LGSMGUI_JOB_RETENTION`) and audit events (`LGSMGUI_AUDIT_RETENTION`).
 - HTTP hardening: security headers, request body size limit (`LGSMGUI_MAX_BODY_BYTES`), and per-IP rate limiting on setup/login (`LGSMGUI_AUTH_RATE_LIMIT`).
 - Backend route tests (auth/CSRF/roles/CRUD/redaction), store tests, and frontend tests for wizard derivation, dangerous-action confirmation, and the API client.
+- Frontend reaches full backend parity: every API endpoint is reachable from the UI — login/logout, user/host/schedule/notification-channel CRUD (+ channel test), instance config save, lifecycle actions, update approve/defer, live job-log and console SSE with console input, a live sandboxed file browser (read/edit/upload/delete/extract/archive), and a host scan + import/adopt flow for existing servers. A typed API client wraps every route, covered by vitest.
 - Instance status reconciliation: a successful `start`/`restart`/`monitor` marks the instance online and `stop` marks it offline, so the dashboard mirrors reality.
 - Resource-leak fixes: a session janitor purges expired sessions on an interval, and the auth rate limiter evicts stale per-IP entries.
 - PostgreSQL table-level repositories: replaced the `app_state` snapshot blob with per-row reads/writes against the normalized schema (in-memory read model loaded at startup, per-row upsert/delete on writes, sessions persisted across restart). Validated by an integration test against a real PostgreSQL instance.

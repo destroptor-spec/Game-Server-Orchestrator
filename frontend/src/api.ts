@@ -1,4 +1,4 @@
-import type { DashboardSnapshot, FileEntry, Host, Instance, Job, NotificationChannel, User } from './types'
+import type { DashboardSnapshot, FileEntry, Host, Instance, Job, NotificationChannel, Schedule, Update, User } from './types'
 
 const now = new Date()
 const iso = (minutesAgo = 0) => new Date(now.getTime() - minutesAgo * 60_000).toISOString()
@@ -312,4 +312,141 @@ export async function fetchFiles(instanceId: string): Promise<FileEntry[]> {
 
 function jsonHeaders() {
   return { 'Content-Type': 'application/json', 'X-CSRF-Token': localStorage.getItem('lgsm.csrf') ?? '' }
+}
+
+// apiFetch is the shared request helper for the typed client below. It sends
+// the session cookie and CSRF header, throws on non-2xx, and parses JSON.
+async function apiFetch<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, credentials: 'include', headers: jsonHeaders() }
+  if (body !== undefined) {
+    init.body = JSON.stringify(body)
+  }
+  const response = await fetch(path, init)
+  if (!response.ok) {
+    throw new Error((await response.text()) || `API returned ${response.status}`)
+  }
+  if (response.status === 204) {
+    return undefined as T
+  }
+  const text = await response.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+// encodeFilePath encodes each path segment while preserving the slashes that
+// the backend's wildcard file routes expect.
+export function encodeFilePath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/')
+}
+
+function rootQuery(root?: string): string {
+  return root ? `?root=${encodeURIComponent(root)}` : ''
+}
+
+export async function logout(): Promise<void> {
+  await apiFetch<void>('POST', '/api/auth/logout')
+  localStorage.removeItem('lgsm.csrf')
+}
+
+// Users
+export const createUser = (user: Partial<User> & { password: string }) => apiFetch<User>('POST', '/api/users', user)
+export const updateUser = (id: string, patch: Partial<User>) => apiFetch<User>('PATCH', `/api/users/${id}`, patch)
+export const deleteUser = (id: string) => apiFetch<void>('DELETE', `/api/users/${id}`)
+
+// Hosts
+export const updateHost = (id: string, patch: Partial<Host>) => apiFetch<Host>('PATCH', `/api/hosts/${id}`, patch)
+export const deleteHost = (id: string) => apiFetch<void>('DELETE', `/api/hosts/${id}`)
+export const scanHost = (id: string) => apiFetch<Job>('POST', `/api/hosts/${id}/scan-lgsm`)
+
+// Instances
+export const patchInstanceConfig = (id: string, values: Record<string, string>) =>
+  apiFetch<Instance>('PATCH', `/api/instances/${id}/config`, { values })
+export const consoleInput = (id: string, command: string) =>
+  apiFetch<Job>('POST', `/api/instances/${id}/console/input`, { command })
+
+// Files
+export interface FileContent {
+  path: string
+  content: string
+  stderr?: string
+}
+
+export const listFiles = (id: string, path?: string, root?: string): Promise<FileEntry[]> => {
+  const params = new URLSearchParams()
+  if (path) params.set('path', path)
+  if (root) params.set('root', root)
+  const qs = params.toString()
+  return apiFetch<FileEntry[]>('GET', `/api/instances/${id}/files${qs ? `?${qs}` : ''}`)
+}
+export const readFile = (id: string, path: string, root?: string) =>
+  apiFetch<FileContent>('GET', `/api/instances/${id}/files/${encodeFilePath(path)}${rootQuery(root)}`)
+export const writeFile = (id: string, path: string, content: string, root?: string) =>
+  apiFetch<Job>('PUT', `/api/instances/${id}/files/${encodeFilePath(path)}${rootQuery(root)}`, { content })
+export const deleteFile = (id: string, path: string, root?: string, confirmed = true) =>
+  apiFetch<Job>('DELETE', `/api/instances/${id}/files/${encodeFilePath(path)}${rootQuery(root)}`, { confirmed })
+export const uploadFile = (id: string, path: string, content: string) =>
+  apiFetch<Job>('POST', `/api/instances/${id}/files/upload`, { path, content })
+export const archivePath = (id: string, path: string, destination?: string) =>
+  apiFetch<Job>('POST', `/api/instances/${id}/files/archive`, { path, destination })
+export const extractArchive = (id: string, path: string, destination?: string, confirmed = true) =>
+  apiFetch<Job>('POST', `/api/instances/${id}/files/extract`, { path, destination, confirmed })
+
+// Schedules
+export const createSchedule = (schedule: Partial<Schedule>) => apiFetch<Schedule>('POST', '/api/schedules', schedule)
+export const updateSchedule = (id: string, patch: Partial<Schedule>) => apiFetch<Schedule>('PATCH', `/api/schedules/${id}`, patch)
+export const deleteSchedule = (id: string) => apiFetch<void>('DELETE', `/api/schedules/${id}`)
+
+// Updates
+export const approveUpdate = (id: string, runNow = false) =>
+  apiFetch<{ update: Update; job?: Job } | Update>('POST', `/api/updates/${id}/approve`, { runNow })
+export const deferUpdate = (id: string, deferredTo: string) =>
+  apiFetch<Update>('POST', `/api/updates/${id}/defer`, { deferredTo })
+
+// Notification channels
+export const updateNotificationChannel = (id: string, patch: Partial<NotificationChannel>) =>
+  apiFetch<NotificationChannel>('PATCH', `/api/notification-channels/${id}`, patch)
+export const deleteNotificationChannel = (id: string) =>
+  apiFetch<void>('DELETE', `/api/notification-channels/${id}`)
+
+// Jobs
+export const getJob = (id: string) => apiFetch<Job>('GET', `/api/jobs/${id}`)
+
+export interface StreamLine {
+  at: string
+  stream: string
+  line: string
+}
+
+// streamJobLogs subscribes to a job's live SSE log stream. Returns an
+// unsubscribe function. Auth flows through the session cookie.
+export function streamJobLogs(jobId: string, onLine: (line: StreamLine) => void, onDone?: (status: string) => void): () => void {
+  const source = new EventSource(`/api/jobs/${jobId}/stream`, { withCredentials: true })
+  source.addEventListener('line', (event) => {
+    try {
+      onLine(JSON.parse((event as MessageEvent).data))
+    } catch {
+      /* ignore malformed frame */
+    }
+  })
+  source.addEventListener('done', (event) => {
+    try {
+      onDone?.(JSON.parse((event as MessageEvent).data).status)
+    } catch {
+      /* ignore */
+    }
+    source.close()
+  })
+  return () => source.close()
+}
+
+// streamConsole subscribes to an instance's live console tail.
+export function streamConsole(instanceId: string, onLine: (line: StreamLine) => void): () => void {
+  const source = new EventSource(`/api/instances/${instanceId}/console/stream`, { withCredentials: true })
+  source.addEventListener('line', (event) => {
+    try {
+      onLine(JSON.parse((event as MessageEvent).data))
+    } catch {
+      /* ignore malformed frame */
+    }
+  })
+  return () => source.close()
 }
