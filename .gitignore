@@ -12,4 +12,8 @@ backend/.air.toml
 frontend/.vite/
 frontend/dist/
 .claude/
+# The root package.json carries only convenience scripts (no deps); a root
+# lockfile from running `npm install` here is not needed. Anchored so the real
+# frontend/package-lock.json stays tracked.
+/package-lock.json
 

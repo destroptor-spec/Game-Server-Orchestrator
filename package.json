@@ -1,0 +1,16 @@
+{
+  "name": "lgsm-fleet-gui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Control plane for managing LinuxGSM game-server fleets over SSH. Monorepo: Go API in backend/, React/Vite dashboard in frontend/.",
+  "scripts": {
+    "install:frontend": "npm --prefix frontend install",
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "test": "npm --prefix frontend test -- --run",
+    "backend": "cd backend && LGSMGUI_STORAGE=memory LGSMGUI_EXECUTOR=dry-run go run ./cmd/api"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
